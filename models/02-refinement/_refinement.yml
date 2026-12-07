@@ -1,0 +1,35 @@
+version: 2
+
+models:
+  - name: ref_accounts
+    description: Accounts with a reporting region. Unlisted countries are Unknown.
+    columns:
+      - name: account_id
+        data_tests: [unique, not_null]
+      - name: region
+        data_tests: [not_null]
+
+  - name: ref_subscriptions
+    description: Subscriptions joined to the plan catalogue. is_live is the current paid-or-free active row.
+    columns:
+      - name: subscription_id
+        data_tests: [unique, not_null]
+      - name: account_id
+        data_tests: [not_null]
+      - name: mrr
+        data_tests:
+          - not_null
+
+  - name: ref_product_events
+    description: Product events limited to the names the warehouse reports on.
+    columns:
+      - name: event_id
+        data_tests: [unique, not_null]
+
+  - name: ref_signups
+    description: One first-touch signup per account, with a reporting channel.
+    columns:
+      - name: account_id
+        data_tests: [unique, not_null]
+      - name: channel
+        data_tests: [not_null]

@@ -1,0 +1,10 @@
+version: 2
+
+models:
+  - name: act_account_sync
+    description: |
+      Narrow account table shaped for a reverse-ETL sync. Built after the
+      morning mart and selected on its own by the activation_sync selector.
+    columns:
+      - name: account_id
+        data_tests: [unique, not_null]

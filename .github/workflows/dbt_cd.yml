@@ -1,0 +1,106 @@
+name: dbt CD
+
+# Production deploy. Push to main builds changed models, then publishes the
+# runner image Airflow pulls. Does not cancel in progress.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "models/**"
+      - "macros/**"
+      - "seeds/**"
+      - "snapshots/**"
+      - "tests/**"
+      - "analyses/**"
+      - "dbt_project.yml"
+      - "packages.yml"
+      - "selectors.yml"
+      - "profiles/**"
+      - "Dockerfile"
+      - "requirements.txt"
+      - ".github/workflows/dbt_cd.yml"
+
+concurrency:
+  group: dbt-prod
+  cancel-in-progress: false
+
+env:
+  DBT_DEP_ENV: prod
+  GCP_PROJECT: ${{ vars.GCP_PROJECT }}
+  GCP_REGION: ${{ vars.GCP_REGION }}
+
+jobs:
+  deploy:
+    name: Build and publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install -r requirements.txt
+
+      - uses: google-github-actions/auth@v2
+        id: auth
+        with:
+          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
+          service_account: ${{ secrets.DBT_CD_SA }}
+          token_format: access_token
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - name: Download previous state
+        run: |
+          mkdir -p prod-state
+          gcloud storage cp "gs://${{ vars.DBT_ARTIFACT_BUCKET }}/manifest.json" prod-state/manifest.json || true
+
+      - name: Compile
+        run: |
+          dbt deps
+          dbt compile --target prod
+
+      # The next CI compare reads this object. Uploading it before the build
+      # means a failed build still moves the comparison baseline. Run results
+      # move only after success. See the workflow README.
+      - name: Upload manifest
+        run: gcloud storage cp target/manifest.json "gs://${{ vars.DBT_ARTIFACT_BUCKET }}/manifest.json"
+
+      - name: Build modified models
+        run: |
+          if [ ! -f prod-state/manifest.json ]; then
+            dbt build --target prod --exclude "tag:excluded_from_cicd"
+          else
+            dbt build \
+              --target prod \
+              --defer \
+              --state prod-state \
+              --select "state:modified.body+ state:modified.configs+ state:modified.relation+ state:modified.macros+ state:modified.contract+ state:new+ state:modified.persisted_descriptions" \
+              --exclude "tag:excluded_from_cicd"
+          fi
+
+      - name: Upload run results
+        if: success()
+        run: gcloud storage cp target/run_results.json "gs://${{ vars.DBT_ARTIFACT_BUCKET }}/run_results.json"
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ vars.GCP_REGION }}-docker.pkg.dev
+          username: oauth2accesstoken
+          password: ${{ steps.auth.outputs.access_token }}
+
+      - name: Publish runner image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT }}/airflow-images/dbt-project:${{ github.sha }}
+            ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT }}/airflow-images/dbt-project:latest

@@ -1,0 +1,35 @@
+version: 2
+
+models:
+  - name: mart_account_360
+    description: One row per account for the morning dashboard. Current MRR, plan, channel, and activation.
+    columns:
+      - name: account_id
+        data_tests: [unique, not_null]
+      - name: mrr
+        data_tests: [not_null]
+
+  - name: mart_mrr_by_plan
+    description: Live MRR and account counts by plan. Morning cadence.
+    columns:
+      - name: plan_code
+        data_tests: [unique, not_null]
+
+  - name: mart_activation
+    description: Whether each account hit the activation event inside the window. Intraday cadence.
+    columns:
+      - name: account_id
+        data_tests: [unique, not_null]
+
+  - name: mart_weekly_retention
+    description: Cohort week by week-number counts of accounts with any activity. Weekly cadence.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [cohort_week, week_number]
+
+  - name: mart_product_health
+    description: One-row health snapshot over the recent activity window. Own schedule.
+    columns:
+      - name: as_of_date
+        data_tests: [unique, not_null]

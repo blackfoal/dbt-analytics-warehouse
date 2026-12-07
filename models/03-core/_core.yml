@@ -1,0 +1,34 @@
+version: 2
+
+models:
+  - name: dim_accounts
+    description: One row per account. The stable core contract downstream marts select from.
+    columns:
+      - name: account_id
+        data_tests: [unique, not_null]
+
+  - name: dim_plans
+    description: Plan dimension, sourced from the plan_catalogue seed.
+    columns:
+      - name: plan_code
+        data_tests: [unique, not_null]
+
+  - name: fact_subscriptions
+    description: One row per subscription, including ended ones. is_live marks the current row.
+    columns:
+      - name: subscription_id
+        data_tests: [unique, not_null]
+      - name: mrr
+        data_tests: [not_null]
+
+  - name: fact_account_activity
+    description: |
+      Daily product activity. Incremental, partitioned by day, and reprocessed
+      for the last few days so late-arriving events correct the recent window.
+    columns:
+      - name: account_id
+        data_tests: [not_null]
+      - name: activity_date
+        data_tests: [not_null]
+      - name: event_count
+        data_tests: [not_null]

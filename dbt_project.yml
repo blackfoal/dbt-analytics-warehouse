@@ -1,0 +1,80 @@
+name: analytics_warehouse
+version: "1.0.0"
+config-version: 2
+
+profile: default
+
+model-paths: ["models"]
+analysis-paths: ["analyses"]
+test-paths: ["tests"]
+seed-paths: ["seeds"]
+macro-paths: ["macros"]
+snapshot-paths: ["snapshots"]
+
+target-path: target
+clean-targets:
+  - target
+  - dbt_packages
+
+vars:
+  # First product event that counts as activation, and how long a new account has.
+  activation_event: project_created
+  activation_window_days: 14
+  # Rolling windows used by marts.
+  activity_lookback_days: 28
+  product_health_lookback_days: 7
+  # Incremental activity fact reprocesses this many recent days so late events land.
+  activity_incremental_lookback_days: 3
+
+models:
+  analytics_warehouse:
+    +persist_docs:
+      relation: true
+      columns: true
+    +on_schema_change: append_new_columns
+
+    01-staging:
+      +materialized: view
+      +schema: staging
+
+    02-refinement:
+      +materialized: table
+      +schema: refinement
+
+    03-core:
+      +materialized: table
+      +schema: core
+
+    04-marts:
+      +materialized: table
+      +schema: mart
+      intraday:
+        +tags: ["dashboard_intraday"]
+      morning:
+        +tags: ["dashboard_morning"]
+      weekly:
+        +tags: ["dashboard_weekly"]
+      product_health:
+        +tags: ["product_health"]
+
+    05-activation:
+      +materialized: table
+      +schema: activation
+      +tags: ["activation_sync"]
+
+    A-adhoc:
+      +materialized: view
+      +schema: adhoc
+      +tags: ["excluded_from_cicd"]
+
+seeds:
+  analytics_warehouse:
+    +schema: seeds
+
+snapshots:
+  analytics_warehouse:
+    +tags: ["snapshot_morning"]
+
+tests:
+  analytics_warehouse:
+    +severity: error

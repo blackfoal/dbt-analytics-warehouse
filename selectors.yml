@@ -1,0 +1,79 @@
+selectors:
+  # Orchestration (paired with the Airflow reference repo):
+  # - daily_core            rebuilds warehouse tables, not views
+  # - dashboards_intraday   light marts on the intraday cadence
+  # - dashboards_morning    intraday marts plus the heavier morning marts
+  # - dashboards_weekly     week-grain marts
+  # - product_health        full-scan health mart, its own schedule
+  # - activation_sync       reverse-ETL shaped table, after the marts
+  #
+  # CI and CD do not use these selectors. They select with state:modified on
+  # the command line so a pull request builds only what changed, plus children.
+  # See .github/workflows/README.md.
+
+  - name: dashboards_intraday
+    description: Light marts refreshed with the intraday core run.
+    definition:
+      tag: dashboard_intraday
+
+  - name: dashboards_morning
+    description: Intraday marts plus morning-only marts.
+    definition:
+      union:
+        - tag: dashboard_intraday
+        - tag: dashboard_morning
+
+  - name: dashboards_weekly
+    description: Week-grain marts.
+    definition:
+      tag: dashboard_weekly
+
+  - name: product_health
+    description: Product-health mart. Own schedule, because it scans a wider window.
+    definition:
+      tag: product_health
+
+  - name: activation_sync
+    description: Reverse-ETL table. Runs after the mart build that feeds it.
+    definition:
+      tag: activation_sync
+
+  - name: daily_core
+    description: |
+      Tables in staging, refinement, and core, plus morning snapshots.
+      Views are excluded (they are created on demand and do not need a rebuild).
+      Ad hoc models and the product-health mart are excluded; they have their
+      own entry points.
+    definition:
+      intersection:
+        - union:
+            - method: path
+              value: models/01-staging
+            - method: path
+              value: models/02-refinement
+            - method: path
+              value: models/03-core
+            - tag: snapshot_morning
+        - exclude:
+            - config.materialized: view
+            - tag: excluded_from_cicd
+            - tag: product_health
+
+  - name: cicd_candidate
+    description: |
+      Everything CI and CD are allowed to build. The state:modified filter is
+      applied on the CLI, on top of this exclude.
+    definition:
+      intersection:
+        - union:
+            - method: path
+              value: models
+            - method: path
+              value: snapshots
+            - method: path
+              value: seeds
+            - method: path
+              value: tests
+        - exclude:
+            - method: tag
+              value: excluded_from_cicd

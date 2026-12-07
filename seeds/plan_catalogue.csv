@@ -1,0 +1,5 @@
+plan_code,plan_name,monthly_price,is_paid
+free,Free,0,false
+starter,Starter,49,true
+growth,Growth,149,true
+scale,Scale,499,true

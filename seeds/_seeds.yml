@@ -1,0 +1,43 @@
+version: 2
+
+seeds:
+  - name: plan_catalogue
+    description: Commercial plan list. Monthly price is in major currency units, not cents.
+    columns:
+      - name: plan_code
+        data_tests:
+          - unique
+          - not_null
+      - name: plan_name
+        data_tests:
+          - not_null
+      - name: monthly_price
+        data_tests:
+          - not_null
+      - name: is_paid
+        data_tests:
+          - not_null
+
+  - name: country_groups
+    description: Country to reporting region. Accounts from an unlisted country fall through to Unknown.
+    columns:
+      - name: country_code
+        data_tests:
+          - unique
+          - not_null
+      - name: region
+        data_tests:
+          - not_null
+
+  - name: channel_map
+    description: UTM source and medium to a reporting channel.
+    columns:
+      - name: utm_source
+        data_tests:
+          - not_null
+      - name: utm_medium
+        data_tests:
+          - not_null
+      - name: channel
+        data_tests:
+          - not_null

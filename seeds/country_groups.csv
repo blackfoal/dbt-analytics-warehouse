@@ -1,0 +1,8 @@
+country_code,country_name,region
+DE,Germany,DACH
+AT,Austria,DACH
+CH,Switzerland,DACH
+NL,Netherlands,Europe
+GB,United Kingdom,Europe
+US,United States,North America
+CA,Canada,North America

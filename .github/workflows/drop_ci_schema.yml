@@ -1,0 +1,34 @@
+name: dbt CI schema cleanup
+
+on:
+  pull_request:
+    types: [closed]
+
+jobs:
+  drop:
+    name: Drop ci_pr datasets
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
+          service_account: ${{ secrets.DBT_CI_SA }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      # Exact number match: closing pull request 10 must not drop pull request 100.
+      - name: Drop this pull request's datasets
+        run: |
+          bq query --use_legacy_sql=false --parameter=pr:STRING:${{ github.event.pull_request.number }} '
+            for dataset_row in (
+              select schema_name
+              from `${{ vars.GCP_PROJECT }}`.INFORMATION_SCHEMA.SCHEMATA
+              where regexp_extract(schema_name, r"^ci_pr_([0-9]+)(?:_|$)") = @pr
+            )
+            do
+              execute immediate format("drop schema if exists `${{ vars.GCP_PROJECT }}.%s` cascade", dataset_row.schema_name);
+            end for;
+          '

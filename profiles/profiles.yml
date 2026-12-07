@@ -1,0 +1,35 @@
+# oauth uses Workload Identity in CI and on GKE, and application-default
+# credentials locally. No key files.
+#
+# DBT_DEP_ENV=prod (set by CD and by the runner pod) makes generate_schema_name
+# emit the custom schema on its own: staging, core, mart. Any other target
+# prefixes it with target.schema, so a CI run lands in ci_pr_12_staging and a
+# developer run lands in analytics_dev_staging.
+
+default:
+  target: dev
+  outputs:
+    dev:
+      type: bigquery
+      method: oauth
+      project: "{{ env_var('GCP_PROJECT') }}"
+      dataset: "{{ env_var('DBT_DATASET', 'analytics_dev') }}"
+      location: "{{ env_var('GCP_REGION', 'europe-west3') }}"
+      threads: 4
+      job_retries: 1
+
+    ci:
+      type: bigquery
+      method: oauth
+      project: "{{ env_var('GCP_PROJECT') }}"
+      dataset: "{{ env_var('DBT_DATASET') }}"
+      location: "{{ env_var('GCP_REGION', 'europe-west3') }}"
+      threads: 4
+
+    prod:
+      type: bigquery
+      method: oauth
+      project: "{{ env_var('GCP_PROJECT') }}"
+      dataset: analytics
+      location: "{{ env_var('GCP_REGION', 'europe-west3') }}"
+      threads: 8

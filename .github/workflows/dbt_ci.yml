@@ -1,0 +1,134 @@
+name: dbt CI
+
+# Paid gate. Builds the pull request into a throwaway dataset and runs tests.
+# Manual, because a build scans BigQuery. Required status context: dbt-ci.
+#
+# A workflow_dispatch check is not part of the pull request status rollup, so
+# this workflow writes an explicit commit status named dbt-ci on the head SHA.
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Pull request number. Datasets are named ci_pr_<number>_*.
+        required: true
+        type: string
+
+concurrency:
+  group: dbt-ci-pr-${{ inputs.pr_number }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build pull request
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      statuses: write
+      pull-requests: read
+    steps:
+      - name: Resolve the merge commit
+        id: pr
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { owner, repo } = context.repo
+            const pull = await github.rest.pulls.get({
+              owner, repo,
+              pull_number: Number('${{ inputs.pr_number }}'),
+            })
+            if (!pull.data.mergeable) {
+              core.setFailed('Pull request does not merge cleanly. Update the branch and re-run.')
+              return
+            }
+            core.setOutput('sha', pull.data.head.sha)
+            core.setOutput('ref', `refs/pull/${pull.data.number}/merge`)
+
+      - name: Mark dbt-ci pending
+        uses: actions/github-script@v7
+        with:
+          script: |
+            await github.rest.repos.createCommitStatus({
+              ...context.repo,
+              sha: '${{ steps.pr.outputs.sha }}',
+              state: 'pending',
+              context: 'dbt-ci',
+              description: 'Building changed models in a throwaway dataset',
+            })
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.pr.outputs.ref }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install -r requirements.txt
+
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
+          service_account: ${{ secrets.DBT_CI_SA }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - name: Download production manifest
+        run: |
+          mkdir -p prod-state
+          gcloud storage cp "gs://${{ vars.DBT_ARTIFACT_BUCKET }}/manifest.json" prod-state/manifest.json
+
+      - name: Clone modified incremental models into the CI dataset
+        continue-on-error: true
+        env:
+          GCP_PROJECT: ${{ vars.GCP_PROJECT }}
+          GCP_REGION: ${{ vars.GCP_REGION }}
+          DBT_DATASET: ci_pr_${{ inputs.pr_number }}
+        run: |
+          dbt deps
+          dbt clone \
+            --target ci \
+            --state prod-state \
+            --select "state:modified+,config.materialized:incremental,state:old" \
+            --exclude "tag:excluded_from_cicd"
+
+      - name: Build modified models and downstream
+        env:
+          GCP_PROJECT: ${{ vars.GCP_PROJECT }}
+          GCP_REGION: ${{ vars.GCP_REGION }}
+          DBT_DATASET: ci_pr_${{ inputs.pr_number }}
+        run: |
+          dbt build \
+            --target ci \
+            --defer \
+            --favor-state \
+            --state prod-state \
+            --select "state:modified.body+ state:modified.configs+ state:modified.relation+ state:modified.macros+ state:modified.contract+ state:new+ state:modified.persisted_descriptions" \
+            --exclude "tag:excluded_from_cicd"
+
+      - name: Mark dbt-ci success
+        if: success()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            await github.rest.repos.createCommitStatus({
+              ...context.repo,
+              sha: '${{ steps.pr.outputs.sha }}',
+              state: 'success',
+              context: 'dbt-ci',
+              description: 'Changed models built and tested',
+            })
+
+      - name: Mark dbt-ci failure
+        if: failure()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            await github.rest.repos.createCommitStatus({
+              ...context.repo,
+              sha: '${{ steps.pr.outputs.sha }}',
+              state: 'failure',
+              context: 'dbt-ci',
+              description: 'dbt CI failed',
+            })

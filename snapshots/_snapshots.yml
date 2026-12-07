@@ -1,0 +1,14 @@
+version: 2
+
+snapshots:
+  - name: snap_accounts
+    description: Slowly changing account attributes. Morning snapshot tag, so the morning job captures them.
+    columns:
+      - name: account_id
+        data_tests: [not_null]
+
+  - name: snap_subscriptions
+    description: Subscription history, including plan and MRR changes.
+    columns:
+      - name: subscription_id
+        data_tests: [not_null]

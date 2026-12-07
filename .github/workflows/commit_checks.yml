@@ -1,0 +1,53 @@
+name: Commit checks
+
+# Cheap gate. Compiles the project and never scans table data.
+# Required status context: commit-checks.
+# Drafts skip it; a skipped required check counts as passing, and a draft cannot merge.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+concurrency:
+  group: commit-checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  dbt-compile:
+    name: dbt compile
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dbt
+        run: pip install -r requirements.txt
+
+      - name: Authenticate to GCP
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
+          service_account: ${{ secrets.DBT_CI_SA }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - name: Download production manifest
+        run: |
+          mkdir -p prod-state
+          gcloud storage cp "gs://${{ vars.DBT_ARTIFACT_BUCKET }}/manifest.json" prod-state/manifest.json
+
+      - name: Compile against production state
+        env:
+          GCP_PROJECT: ${{ vars.GCP_PROJECT }}
+          GCP_REGION: ${{ vars.GCP_REGION }}
+          DBT_DATASET: ci_pr_${{ github.event.pull_request.number }}
+        run: |
+          dbt deps
+          dbt compile --target ci --defer --favor-state --state prod-state

@@ -33,6 +33,9 @@ env:
 jobs:
   deploy:
     name: Build and publish
+    # A fresh checkout of this reference repo has no GCP variables. Skip until
+    # GCP_PROJECT is set, so the workflow does not fail on the public repository.
+    if: vars.GCP_PROJECT != ''
     runs-on: ubuntu-latest
     timeout-minutes: 75
     permissions:
